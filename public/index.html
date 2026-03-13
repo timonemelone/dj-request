@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Musikwünsche - Abiball 2024</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            color: white;
+            text-align: center;
+            margin-bottom: 30px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        .search-box {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            margin-bottom: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        
+        input[type="text"] {
+            width: 100%;
+            padding: 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+        
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .search-results {
+            margin-top: 15px;
+        }
+        
+        .track-item {
+            display: flex;
+            align-items: center;
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .track-item:hover {
+            background: #e9ecef;
+            transform: translateX(5px);
+        }
+        
+        .track-item img {
+            width: 50px;
+            height: 50px;
+            border-radius: 5px;
+            margin-right: 15px;
+        }
+        
+        .track-info {
+            flex: 1;
+        }
+        
+        .track-title {
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .track-artist {
+            color: #666;
+            font-size: 14px;
+        }
+        
+        .playlist-box {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+        }
+        
+        h2 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        
+        .playlist-item {
+            display: flex;
+            align-items: center;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            margin-bottom: 10px;
+        }
+        
+        .playlist-item img {
+            width: 60px;
+            height: 60px;
+            border-radius: 8px;
+            margin-right: 15px;
+        }
+        
+        .playlist-info {
+            flex: 1;
+        }
+        
+        .like-btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s;
+        }
+        
+        .like-btn:hover {
+            background: #5568d3;
+            transform: scale(1.05);
+        }
+        
+        .like-btn.liked {
+            background: #28a745;
+        }
+        
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: #28a745;
+            color: white;
+            padding: 15px 25px;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            display: none;
+            animation: slideIn 0.3s;
+        }
+        
+        @keyframes slideIn {
+            from {
+                transform: translateX(400px);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+        
+        .empty-state {
+            text-align: center;
+            color: #999;
+            padding: 40px 20px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎵 Musikwünsche</h1>
+        
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="Song suchen..." />
+            <div class="search-results" id="searchResults"></div>
+        </div>
+        
+        <div class="playlist-box">
+            <h2>📋 Kommende Songs</h2>
+            <div id="playlist"></div>
+        </div>
+    </div>
+    
+    <div class="notification" id="notification"></div>
+    
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        let searchTimeout;
+        const likedSongs = new Set(JSON.parse(localStorage.getItem('likedSongs') || '[]'));
+        
+        // Song Suche
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            clearTimeout(searchTimeout);
+            const query = e.target.value.trim();
+            
+            if (query.length < 2) {
+                document.getElementById('searchResults').innerHTML = '';
+                return;
+            }
+            
+            searchTimeout = setTimeout(async () => {
+                const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+                const tracks = await response.json();
+                
+                const html = tracks.map(track => `
+                    <div class="track-item" onclick="requestSong('${track.id}', '${escapeHtml(track.title)}', '${escapeHtml(track.artist)}', '${track.album_cover}')">
+                        <img src="${track.album_cover}" alt="Cover" />
+                        <div class="track-info">
+                            <div class="track-title">${track.title}</div>
+                            <div class="track-artist">${track.artist}</div>
+                        </div>
+                    </div>
+                `).join('');
+                
+                document.getElementById('searchResults').innerHTML = html;
+            }, 300);
+        });
+        
+        // Song Request
+        async function requestSong(id, title, artist, cover) {
+            const response = await fetch('/api/request', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    spotify_id: id,
+                    title: title,
+                    artist: artist,
+                    album_cover: cover
+                })
+            });
+            
+            if (response.ok) {
+                showNotification('✅ Song wurde zur Prüfung eingereicht!');
+                document.getElementById('searchInput').value = '';
+                document.getElementById('searchResults').innerHTML = '';
+            }
+        }
+        
+        // Playlist laden
+        async function loadPlaylist() {
+            const response = await fetch('/api/playlist');
+            const playlist = await response.json();
+            
+            if (playlist.length === 0) {
+                document.getElementById('playlist').innerHTML = '<div class="empty-state">Noch keine Songs in der Playlist</div>';
+                return;
+            }
+            
+            const html = playlist.map(song => `
+                <div class="playlist-item">
+                    <img src="${song.album_cover}" alt="Cover" />
+                    <div class="playlist-info">
+                        <div class="track-title">${song.title}</div>
+                        <div class="track-artist">${song.artist}</div>
+                    </div>
+                    <button class="like-btn ${likedSongs.has(song.id) ? 'liked' : ''}" 
+                            onclick="likeSong(${song.id})" 
+                            ${likedSongs.has(song.id) ? 'disabled' : ''}>
+                        👍 ${song.likes}
+                    </button>
+                </div>
+            `).join('');
+            
+            document.getElementById('playlist').innerHTML = html;
+        }
+        
+        // Song liken
+        async function likeSong(id) {
+            if (likedSongs.has(id)) return;
+            
+            const response = await fetch(`/api/playlist/${id}/like`, { method: 'POST' });
+            if (response.ok) {
+                likedSongs.add(id);
+                localStorage.setItem('likedSongs', JSON.stringify([...likedSongs]));
+                loadPlaylist();
+            }
+        }
+        
+        // Socket Events
+        socket.on('playlist_updated', () => loadPlaylist());
+        socket.on('likes_updated', () => loadPlaylist());
+        socket.on('song_played', () => loadPlaylist());
+        
+        // Notification
+        function showNotification(message) {
+            const notification = document.getElementById('notification');
+            notification.textContent = message;
+            notification.style.display = 'block';
+            setTimeout(() => {
+                notification.style.display = 'none';
+            }, 3000);
+        }
+        
+        function escapeHtml(text) {
+            return text.replace(/['"]/g, '');
+        }
+        
+        // Initial load
+        loadPlaylist();
+    </script>
+</body>
+</html>
